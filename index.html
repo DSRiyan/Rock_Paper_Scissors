@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FunTime – Private RPS Multiplayer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(to bottom right, #c8ecff, #a6d9ff);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+.card {
+    background: #ffffffcc;
+    backdrop-filter: blur(10px);
+    padding: 25px;
+    width: 350px;
+    border-radius: 16px;
+    text-align: center;
+    box-shadow: 0 0 25px #84c5ff80;
+    animation: fadeIn 0.5s ease;
+}
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+input {
+    width: 90%;
+    padding: 12px;
+    margin: 6px 0;
+    border: none;
+    border-radius: 12px;
+    background: #e8f6ff;
+    font-size: 16px;
+}
+button {
+    width: 95%;
+    padding: 12px;
+    margin-top: 10px;
+    border: none;
+    border-radius: 12px;
+    background: #4db3ff;
+    color: white;
+    font-size: 17px;
+    cursor: pointer;
+    transition: 0.2s;
+}
+button:hover { background: #249ff5; }
+.hidden { display: none; }
+.choice-btn {
+    padding: 12px 20px;
+    font-size: 18px;
+    margin: 10px;
+    border-radius: 12px;
+    border: none;
+    background: #4db3ff;
+    color: white;
+    cursor: pointer;
+}
+#history {
+    margin-top: 10px;
+    background: #ffffffbb;
+    padding: 10px;
+    border-radius: 12px;
+    max-height: 120px;
+    overflow-y: auto;
+    font-size: 14px;
+    text-align: left;
+}
+
+/* Countdown popup */
+#countdownPopup {
+    position: fixed;
+    top:0; left:0;
+    width:100%; height:100%;
+    background:rgba(0,0,0,0.5);
+    display:flex; justify-content:center; align-items:center;
+    z-index:1000; font-size:32px; color:white; border-radius:12px;
+    display:none;
+    animation: popupAnim 0.5s ease;
+}
+@keyframes popupAnim {
+    0% { transform: scale(0.5); opacity:0; }
+    50% { transform: scale(1.1); opacity:1; }
+    100% { transform: scale(1); opacity:1; }
+}
+
+/* Leaderboard popup vertical */
+#leaderboardPopup {
+    position: fixed;
+    top:50%; left:50%;
+    transform: translate(-50%,-50%);
+    width:250px; padding:20px;
+    background:#ffffffcc; border-radius:12px;
+    box-shadow:0 0 20px #00000050;
+    display:none; z-index:1001;
+    text-align:center;
+}
+.bar-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 200px;
+    margin-top: 15px;
+    justify-content: space-evenly;
+}
+.bar {
+    width: 80%;
+    border-radius: 8px;
+    color: white;
+    font-weight: bold;
+    padding:5px 0;
+}
+.win { background: #4caf50; }
+.lose { background: #f44336; }
+.draw { background: #ff9800; }
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginCard" class="card">
+    <h2>🔐 FunTime Login</h2>
+    <input id="playerName" placeholder="Enter Your Name" />
+    <input id="password" placeholder="Enter Password" type="password" />
+    <button onclick="loginOnline()">Login</button>
+</div>
+
+<!-- Game Card -->
+<div id="gameCard" class="card hidden">
+    <h2 id="welcomeText"></h2>
+    <p id="statusText">Waiting...</p>
+    <button class="choice-btn" onclick="makeChoice('rock')">🪨 Rock</button>
+    <button class="choice-btn" onclick="makeChoice('paper')">📄 Paper</button>
+    <button class="choice-btn" onclick="makeChoice('scissor')">✂️ Scissor</button>
+    <button onclick="showLeaderboard()">📊 Leaderboard</button>
+    <button onclick="goBack()" style="background:#ff6b6b">🔙 Back</button>
+    <div id="history"></div>
+</div>
+
+<!-- Countdown Popup -->
+<div id="countdownPopup"></div>
+
+<!-- Leaderboard Popup -->
+<div id="leaderboardPopup">
+    <h2>Leaderboard</h2>
+    <div class="bar-container">
+        <div class="bar win">Win</div>
+        <div class="bar lose">Lose</div>
+        <div class="bar draw">Draw</div>
+    </div>
+    <button onclick="closeLeaderboard()">Close</button>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js";
+import { getDatabase, ref, set, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDZKpKzV7MseHvZLhbOXPVjV2JRT6Mam30",
+  authDomain: "privaterps-temp.firebaseapp.com",
+  databaseURL: "https://privaterps-temp-default-rtdb.firebaseio.com",
+  projectId: "privaterps-temp",
+  storageBucket: "privaterps-temp.appspot.com",
+  messagingSenderId: "518844501555",
+  appId: "1:518844501555:web:4ccf1c01f3a70bda09833c"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let player="", room="FunTime", pw="", online=true;
+
+// One-time Name
+if(localStorage.getItem("playerName")) {
+    player = localStorage.getItem("playerName");
+    document.getElementById("playerName").style.display="none";
+}
+
+// Login
+window.loginOnline = ()=>{
+    if(!player) player = playerName.value.trim();
+    pw = password.value.trim();
+    if(!player||!pw){ alert("Fill all fields!"); return; }
+    localStorage.setItem("playerName", player);
+    loginCard.classList.add("hidden");
+    gameCard.classList.remove("hidden");
+    welcomeText.innerText=`Welcome ${player} 👋`;
+    online=true;
+    startCountdown();
+    listenToRoom();
+};
+
+// Countdown popup
+function startCountdown(){
+    const popup = document.getElementById("countdownPopup");
+    let counter = 3;
+    popup.innerText = `Round starts in ${counter}`;
+    popup.style.display="flex";
+    const interval = setInterval(()=>{
+        counter--;
+        if(counter>0) popup.innerText = `Round starts in ${counter}`;
+        else{
+            clearInterval(interval);
+            popup.innerText="Choose your move!";
+            setTimeout(()=>popup.style.display="none",1000);
+        }
+    },1000);
+}
+
+// Game Logic
+window.makeChoice = (choice)=>{
+    if(!online){
+        const bot=["rock","paper","scissor"];
+        const botChoice = bot[Math.floor(Math.random()*3)];
+        checkWinner(choice,botChoice);
+        return;
+    }
+    set(ref(db, `rooms/${room}/moves/${player}`), choice);
+    statusText.innerText="Waiting for opponent...";
+};
+
+// Go Back → open new tab and close current
+window.goBack = ()=>{
+    window.open(window.location.href, '_blank');
+    window.close();
+};
+
+// Leaderboard popup
+window.showLeaderboard = ()=>{
+    document.getElementById("leaderboardPopup").style.display="block";
+};
+window.closeLeaderboard = ()=>{
+    document.getElementById("leaderboardPopup").style.display="none";
+};
+
+// Listen Firebase
+function listenToRoom(){
+    onValue(ref(db, `rooms/${room}/moves`), snapshot=>{
+        const moves = snapshot.val()||{};
+        const players = Object.keys(moves);
+        if(players.length>=2){
+            const [p1,p2] = players;
+            determineWinner(p1,moves[p1],p2,moves[p2]);
+        }
+    });
+    onValue(ref(db, `rooms/${room}/scores`), snapshot=>{
+        const scores = snapshot.val()||{};
+        updateLeaderboardChart(scores);
+    });
+}
+
+// Determine winner
+function determineWinner(p1,c1,p2,c2){
+    let win=0,lose=0,draw=0;
+    let text="";
+    if(c1===c2){ text="Draw!"; draw=1;}
+    else if((c1==="rock"&&c2==="scissor")||(c1==="paper"&&c2==="rock")||(c1==="scissor"&&c2==="paper")){
+        text=`${p1} Wins!`; win=1;
+    } else {text=`${p2} Wins!`; lose=1;}
+    statusText.innerText=`${p1}: ${c1} | ${p2}: ${c2} → ${text}`;
+    update(ref(db, `rooms/${room}/scores/${player}`), {win,lose,draw});
+    set(ref(db, `rooms/${room}/moves`), null);
+}
+
+// Offline winner
+function checkWinner(p1,p2){
+    let res="";
+    if(p1===p2) res="Draw!";
+    else if((p1==="rock"&&p2==="scissor")||(p1==="paper"&&p2==="rock")||(p1==="scissor"&&p2==="paper")) res=`You Win!`;
+    else res=`You Lose!`;
+    statusText.innerText=`You: ${p1} | Opponent: ${p2} → ${res}`;
+}
+
+// Update leaderboard chart vertically
+function updateLeaderboardChart(scores){
+    const winBar=document.querySelector(".bar.win");
+    const loseBar=document.querySelector(".bar.lose");
+    const drawBar=document.querySelector(".bar.draw");
+    const s = scores[player]||{win:0,lose:0,draw:0};
+    winBar.style.height=`${s.win*20+20}px`; winBar.innerText=`Win ${s.win||0}`;
+    loseBar.style.height=`${s.lose*20+20}px`; loseBar.innerText=`Lose ${s.lose||0}`;
+    drawBar.style.height=`${s.draw*20+20}px`; drawBar.innerText=`Draw ${s.draw||0}`;
+}
+</script>
+</body>
+</html>
